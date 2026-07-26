@@ -3,7 +3,6 @@ import { View, Text, TextInput, Pressable, ScrollView, ActivityIndicator } from 
 import { useTransactionStore } from '../store/useTransactionStore';
 import { useCategoryStore } from '../store/useCategoryStore';
 import { supabase } from '../lib/supabase';
-import * as Crypto from 'expo-crypto';
 
 export default function AddIncomeScreen({ navigation }: any) {
   const [amount, setAmount] = useState('');
@@ -17,12 +16,11 @@ export default function AddIncomeScreen({ navigation }: any) {
 
   useEffect(() => {
     (async () => {
-      const { data } = await supabase.auth.getUser();
-      if (data.user) fetchCategories(data.user.id);
+      const { data } = await supabase.auth.getSession();
+      if (data.session?.user) fetchCategories(data.session.user.id);
     })();
   }, []);
 
-  // Income + investment categories only — Salary, Investment, etc.
   const incomeCategories = categories.filter(
     (c) => c.type === 'income' || c.type === 'investment'
   );
@@ -38,10 +36,11 @@ export default function AddIncomeScreen({ navigation }: any) {
       return setError('Pick a source.');
     }
 
-    const { data: userData } = await supabase.auth.getUser();
-    if (!userData.user) {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (!sessionData.session?.user) {
       return setError('You need to be signed in.');
     }
+    const userData = { user: sessionData.session.user };
 
     setSubmitting(true);
     try {
@@ -56,7 +55,6 @@ export default function AddIncomeScreen({ navigation }: any) {
         category_source: 'user_manual',
         is_user_edited: true,
         occurred_at: new Date().toISOString(),
-        client_id: Crypto.randomUUID(),
       } as any);
       navigation.goBack();
     } catch (e: any) {
