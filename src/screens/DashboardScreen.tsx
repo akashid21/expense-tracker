@@ -1,16 +1,33 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { View, Text, FlatList, Pressable } from 'react-native';
+import NetInfo from '@react-native-community/netinfo';
 import { useTransactionStore } from '../store/useTransactionStore';
 import { supabase } from '../lib/supabase';
 
 export default function DashboardScreen({ navigation }: any) {
-  const { transactions, fetchTransactions, loading } = useTransactionStore();
+  const { transactions, loadLocal, syncNow, loading, syncing } = useTransactionStore();
+  const userIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     (async () => {
-      const { data } = await supabase.auth.getUser();
-      if (data.user) fetchTransactions(data.user.id);
+      const { data } = await supabase.auth.getSession();
+      if (!data.session?.user) return;
+      userIdRef.current = data.session.user.id;
+
+      // Instant — always load from local storage first, works offline.
+      loadLocal(data.session.user.id);
+      // Then try to sync in the background.
+      syncNow(data.session.user.id).catch(() => {});
     })();
+
+    // Re-sync automatically whenever connectivity comes back.
+    const unsubscribe = NetInfo.addEventListener((state) => {
+      if (state.isConnected && userIdRef.current) {
+        syncNow(userIdRef.current).catch(() => {});
+      }
+    });
+
+    return () => unsubscribe();
   }, []);
 
   const totalExpense = transactions
@@ -23,14 +40,15 @@ export default function DashboardScreen({ navigation }: any) {
 
   const handleLogout = async () => {
     await supabase.auth.signOut();
-    // onAuthStateChange in RootNavigator handles redirect back to Auth screen.
   };
 
   return (
     <View className="flex-1 bg-slate-950 px-6 pt-6">
       <View className="flex-row justify-between items-start mb-6">
         <View>
-          <Text className="text-slate-400 mb-1">This month</Text>
+          <Text className="text-slate-400 mb-1">
+            This month {syncing ? '· syncing…' : ''}
+          </Text>
           <Text className="text-4xl font-bold text-white">₹{totalExpense.toFixed(0)}</Text>
           <Text className="text-emerald-400 text-sm mt-1">
             +₹{totalIncome.toFixed(0)} income
@@ -45,12 +63,14 @@ export default function DashboardScreen({ navigation }: any) {
         data={transactions}
         keyExtractor={(item) => item.id}
         refreshing={loading}
+        onRefresh={() => userIdRef.current && syncNow(userIdRef.current)}
         renderItem={({ item }) => (
           <View className="flex-row justify-between py-3 border-b border-slate-900">
             <View>
               <Text className="text-white">{item.note || item.merchant_raw || item.source}</Text>
               <Text className="text-slate-500 text-xs">
                 {new Date(item.occurred_at).toLocaleDateString()}
+                {!item.synced_at ? ' · pending sync' : ''}
               </Text>
             </View>
             <Text className={item.direction === 'debit' ? 'text-rose-400' : 'text-emerald-400'}>

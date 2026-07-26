@@ -3,7 +3,6 @@ import { View, Text, TextInput, Pressable, ScrollView, ActivityIndicator } from 
 import { useTransactionStore } from '../store/useTransactionStore';
 import { useCategoryStore } from '../store/useCategoryStore';
 import { supabase } from '../lib/supabase';
-import * as Crypto from 'expo-crypto';
 
 export default function AddTransactionScreen({ navigation }: any) {
   const [amount, setAmount] = useState('');
@@ -17,12 +16,11 @@ export default function AddTransactionScreen({ navigation }: any) {
 
   useEffect(() => {
     (async () => {
-      const { data } = await supabase.auth.getUser();
-      if (data.user) fetchCategories(data.user.id);
+      const { data } = await supabase.auth.getSession();
+      if (data.session?.user) fetchCategories(data.session.user.id);
     })();
   }, []);
 
-  // Only show expense categories in this flow — income has its own screen.
   const expenseCategories = categories.filter((c) => c.type === 'expense');
 
   const handleSubmit = async () => {
@@ -36,13 +34,16 @@ export default function AddTransactionScreen({ navigation }: any) {
       return setError('Pick a category.');
     }
 
-    const { data: userData } = await supabase.auth.getUser();
-    if (!userData.user) {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (!sessionData.session?.user) {
       return setError('You need to be signed in.');
     }
+    const userData = { user: sessionData.session.user };
 
     setSubmitting(true);
     try {
+      // This writes to local SQLite instantly and returns — sync to
+      // Supabase happens in the background, works fine offline.
       await addTransaction({
         user_id: userData.user.id,
         amount: parsedAmount,
@@ -54,7 +55,6 @@ export default function AddTransactionScreen({ navigation }: any) {
         category_source: 'user_manual',
         is_user_edited: true,
         occurred_at: new Date().toISOString(),
-        client_id: Crypto.randomUUID(),
       } as any);
       navigation.goBack();
     } catch (e: any) {
@@ -93,7 +93,7 @@ export default function AddTransactionScreen({ navigation }: any) {
                 setSelectedCategoryId(c.id);
                 if (error) setError(null);
               }}
-              className={`px-4 py-2 rounded-full border flex-row items-center gap-1 ${
+              className={`px-4 py-2 rounded-full border ${
                 selectedCategoryId === c.id
                   ? 'bg-emerald-500 border-emerald-500'
                   : 'bg-slate-900 border-slate-800'
